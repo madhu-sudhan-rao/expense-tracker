@@ -52,11 +52,62 @@ export function currencySymbol(currency: string) {
   return part?.value ?? currency
 }
 
-/** Parse user input like "1,234.5" into scaled integer. Returns null when invalid. */
+/** Evaluate a simple sum like "120+45×2" (supports + − × ÷ and brackets). Returns null when invalid. */
+export function evaluateExpression(input: string): number | null {
+  const src = input.replace(/[,\s]/g, '').replace(/[×xX]/g, '*').replace(/÷/g, '/').replace(/[−–]/g, '-')
+  if (!src || !/^[\d.+\-*/()]+$/.test(src)) return null
+  let i = 0
+  const peek = () => src[i]
+  function num(): number | null {
+    if (peek() === '(') {
+      i++
+      const v = expr()
+      if (v === null || peek() !== ')') return null
+      i++
+      return v
+    }
+    if (peek() === '-') {
+      i++
+      const v = num()
+      return v === null ? null : -v
+    }
+    const m = /^\d*\.?\d*/.exec(src.slice(i))
+    if (!m || !m[0] || m[0] === '.') return null
+    i += m[0].length
+    return parseFloat(m[0])
+  }
+  function term(): number | null {
+    let v = num()
+    while (v !== null && (peek() === '*' || peek() === '/')) {
+      const op = src[i++]
+      const r = num()
+      if (r === null || (op === '/' && r === 0)) return null
+      v = op === '*' ? v * r : v / r
+    }
+    return v
+  }
+  function expr(): number | null {
+    let v = term()
+    while (v !== null && (peek() === '+' || peek() === '-')) {
+      const op = src[i++]
+      const r = term()
+      if (r === null) return null
+      v = op === '+' ? v + r : v - r
+    }
+    return v
+  }
+  const v = expr()
+  return v !== null && i === src.length && Number.isFinite(v) ? v : null
+}
+
+/** True when the input has an operator, i.e. it's a calculation rather than a plain number. */
+export const isExpression = (input: string) => /\d\s*[+\-*/×÷xX−]\s*[\d(]/.test(input)
+
+/** Parse user input like "1,234.5" or "120+45" into a scaled integer. Returns null when invalid. */
 export function parseAmount(input: string): number | null {
-  const cleaned = input.replace(/[,\s]/g, '')
-  if (!/^\d*(\.\d*)?$/.test(cleaned) || cleaned === '' || cleaned === '.') return null
-  const n = Math.round(parseFloat(cleaned) * SCALE)
+  const v = evaluateExpression(input)
+  if (v === null) return null
+  const n = Math.round(v * SCALE)
   return Number.isFinite(n) ? n : null
 }
 

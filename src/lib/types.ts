@@ -26,7 +26,15 @@ export interface Transaction extends SyncFields {
   note?: string
   goalEntryId?: string | null
   recurringId?: string | null
+  /** Lend / borrow: the other person, and which way the money went. */
+  personId?: string | null
+  debt?: DebtKind | null
+  /** Entries created together by "Split this bill". */
+  splitId?: string | null
+  tagIds?: string[]
 }
+
+export type DebtKind = 'lent' | 'borrowed' | 'got_back' | 'paid_back'
 
 export interface Category extends SyncFields {
   name: string
@@ -64,7 +72,57 @@ export interface Account extends SyncFields {
   network?: string | null
   /** Optional user-uploaded logo (small PNG data URL). */
   logo?: string | null
+  /** Value at the start, as an asset: a card's amount owed is stored negative. */
+  openingBalance?: number
+  /** Cards only. */
+  creditLimit?: number | null
+  statementDay?: number | null
+  dueDay?: number | null
   archived?: boolean
+  order: number
+}
+
+export interface Transfer extends SyncFields {
+  fromAccountId: string
+  toAccountId: string
+  amount: number
+  date: string
+  note?: string
+}
+
+export interface Person extends SyncFields {
+  name: string
+  color: string
+  archived?: boolean
+}
+
+export interface Tag extends SyncFields {
+  name: string
+  icon: string
+  color: string
+  startDate?: string | null
+  endDate?: string | null
+  /** Tag new entries dated within start–end automatically. */
+  autoApply?: boolean
+  archived?: boolean
+}
+
+export interface Attachment extends SyncFields {
+  transactionId: string
+  blob: Blob
+  type: string
+  width: number
+  height: number
+}
+
+export interface Favorite extends SyncFields {
+  type: TxType
+  amount: number
+  categoryId: string
+  accountId?: string | null
+  via?: PayVia | null
+  title?: string
+  note?: string
   order: number
 }
 
@@ -124,8 +182,30 @@ export interface Settings {
   theme: Theme
   lastBackupAt: number | null
   onboarded: boolean
+  monthStartDay: number
 }
 
 export const SAVINGS_CATEGORY_ID = 'cat-savings'
 export const SAVINGS_WITHDRAWAL_CATEGORY_ID = 'cat-savings-withdrawal'
 export const CASH_ACCOUNT_ID = 'acc-cash'
+export const LENT_CATEGORY_ID = 'cat-lent'
+export const PAID_BACK_CATEGORY_ID = 'cat-paid-back'
+export const BORROWED_CATEGORY_ID = 'cat-borrowed'
+export const GOT_BACK_CATEGORY_ID = 'cat-got-back'
+
+/** Categories the app manages itself (goals, lend/borrow); hidden from pickers and budgets. */
+export const SYSTEM_CATEGORY_IDS = [
+  SAVINGS_CATEGORY_ID,
+  SAVINGS_WITHDRAWAL_CATEGORY_ID,
+  LENT_CATEGORY_ID,
+  PAID_BACK_CATEGORY_ID,
+  BORROWED_CATEGORY_ID,
+  GOT_BACK_CATEGORY_ID,
+]
+
+export const DEBT_CATEGORY: Record<DebtKind, { id: string; type: TxType }> = {
+  lent: { id: LENT_CATEGORY_ID, type: 'expense' },
+  paid_back: { id: PAID_BACK_CATEGORY_ID, type: 'expense' },
+  borrowed: { id: BORROWED_CATEGORY_ID, type: 'income' },
+  got_back: { id: GOT_BACK_CATEGORY_ID, type: 'income' },
+}

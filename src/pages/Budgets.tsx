@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { useBudgets, useCategories, useCurrency, useMonthTransactions } from '../lib/hooks'
 import { currentMonth } from '../lib/dates'
-import { amountToInput, currencySymbol, formatMoney, parseAmount } from '../lib/money'
+import { amountToInput, formatMoney, parseAmount } from '../lib/money'
 import { setBudget } from '../lib/ops'
-import { SAVINGS_CATEGORY_ID, type Category } from '../lib/types'
-import { MonthSwitcher, PageHeader, Progress } from '../components/ui'
+import { SYSTEM_CATEGORY_IDS, type Category } from '../lib/types'
+import { AmountField, MonthSwitcher, PageHeader, Progress } from '../components/ui'
 import { Sheet } from '../components/Sheet'
 import { toast } from '../components/Toast'
 import { IconTile } from '../components/brand'
@@ -25,7 +25,7 @@ export function BudgetsPage() {
   const limitBy = useMemo(() => new Map((budgets ?? []).map((b) => [b.categoryId, b.monthlyLimit])), [budgets])
 
   const rows = (cats ?? [])
-    .filter((c) => c.id !== SAVINGS_CATEGORY_ID)
+    .filter((c) => !SYSTEM_CATEGORY_IDS.includes(c.id))
     .map((c) => ({ c, spent: spentBy.get(c.id) ?? 0, limit: limitBy.get(c.id) ?? 0 }))
   const withBudget = rows.filter((r) => r.limit > 0).sort((a, b) => b.spent / b.limit - a.spent / a.limit)
   const without = rows.filter((r) => r.limit === 0)
@@ -145,11 +145,7 @@ function BudgetSheet({ category, limit, currency, onClose }: { category: Categor
       }
     >
       <form onSubmit={(e) => { e.preventDefault(); save() }} className="tx-form">
-        <label className="amount-field">
-          <span className="sr-only">Monthly limit</span>
-          <span className="amount-symbol">{currencySymbol(currency)}</span>
-          <input autoFocus inputMode="decimal" placeholder="0" value={value} onChange={(e) => setValue(e.target.value.replace(/[^\d.,]/g, ''))} />
-        </label>
+        <AmountField label="Monthly limit" value={value} onChange={setValue} currency={currency} autoFocus />
         <p className="muted small center">Monthly limit</p>
       </form>
     </Sheet>

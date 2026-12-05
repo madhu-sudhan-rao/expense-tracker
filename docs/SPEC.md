@@ -134,3 +134,32 @@ Amounts are stored as **integers in minor units** (paise or cents) to avoid floa
 - **Upgrades:**
   - Existing data is upgraded automatically: emoji icons become icon keys, and payment methods become an account and/or a `via`.
   - Old v1 backups still import.
+
+## v1.2: Twelve new features
+1. **Search across periods:** the Transactions page has Month / All time / Date range, plus new filters for person, tag and transfers.
+2. **Quick-add favourites:**
+   - The ★ in the add form pins an entry. The app also suggests entries you've repeated 3+ times in the last 90 days.
+   - Chips appear on Home and at the top of the add form. Tapping one opens a prefilled form.
+   - Pinned favourites can be managed under More → Quick-add favourites.
+3. **Duplicate:** a copy button in the edit form opens a prefilled copy dated today.
+4. **Calculator:** every amount field accepts + − × ÷ and brackets. It shows "= result" as you type and replaces the sum with the result when you leave the field.
+5. **Month start day:** a setting from 1 to 28. It shifts the cycles on Home, Transactions, Budgets and Reports (e.g. 25 Nov – 24 Dec).
+6. **Subscriptions:** the Recurring page shows the per-month and per-year cost of each recurring expense, and the total.
+7. **Balances and transfers:**
+   - You set an account's current balance and the app works out the opening balance from its history.
+   - Balances: bank + cash + wallet, card dues and net.
+   - Cards: credit limit, statement day and due day. Home shows a "bill due in N days" alert with a Pay button.
+   - Transfers (bank ↔ bank, card bill payment, ATM, deposit) change balances but aren't counted as income or expense.
+8. **Reports and insights:**
+   - The Reports tab has income vs expense bars and a category trend for the last 6 or 12 months or a calendar year, plus top categories and a month-by-month table.
+   - Home shows up to 3 insights, comparing this cycle so far with the same number of days last cycle.
+9. **People (lend/borrow):**
+   - Lent and repaid count as expense; borrowed and repayment received count as income (system categories, excluded from budgets).
+   - Each person has a balance, a history and a settle-up button.
+10. **Tags and trips:** optional dates, and an optional auto-tag for new entries within those dates. Each tag has a total, a breakdown by category, and its entries.
+11. **Receipt photos:** attach from the camera or gallery. Photos are shrunk to 1600px JPEG and stored on the device. JSON backups include them unless the More → Backup toggle is off.
+12. **Split a bill:**
+   - Split with people equally or by custom amounts, paid by you or by someone else.
+   - Your share is your expense. If you paid, the others' shares are recorded as "lent". If someone else paid, your share is recorded as "borrowed" from them.
+
+**Data:** database version 4 adds `transfers`, `people`, `tags`, `attachments` and `favorites`. Transactions gain `personId`, `debt`, `splitId` and `tagIds`. The backup format is version 3; older backups still import.

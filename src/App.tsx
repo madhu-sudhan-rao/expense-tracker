@@ -14,6 +14,11 @@ import { RecurringPage } from './pages/Recurring'
 import { MorePage } from './pages/More'
 import { CategoriesPage } from './pages/Categories'
 import { AccountsList, AccountsPage } from './pages/Accounts'
+import { ReportsPage } from './pages/Reports'
+import { PeoplePage, PersonDetailPage } from './pages/People'
+import { TagDetailPage, TagsPage } from './pages/Tags'
+import { FavouritesPage } from './pages/Favourites'
+import { setMonthStartDay } from './lib/dates'
 
 function useTheme(theme: string | undefined) {
   useEffect(() => {
@@ -46,6 +51,10 @@ function Router() {
 
   const goal = route.match(/^\/goals\/([^/]+)/)
   if (goal) return <GoalDetailPage id={decodeURIComponent(goal[1])} />
+  const person = route.match(/^\/people\/([^/]+)/)
+  if (person) return <PersonDetailPage id={decodeURIComponent(person[1])} />
+  const tag = route.match(/^\/tags\/([^/]+)/)
+  if (tag) return <TagDetailPage id={decodeURIComponent(tag[1])} />
   switch (route) {
     case '/transactions':
       return <TransactionsPage />
@@ -61,6 +70,14 @@ function Router() {
       return <CategoriesPage />
     case '/accounts':
       return <AccountsPage />
+    case '/reports':
+      return <ReportsPage />
+    case '/people':
+      return <PeoplePage />
+    case '/tags':
+      return <TagsPage />
+    case '/favourites':
+      return <FavouritesPage />
     default:
       return <HomePage />
   }
@@ -113,6 +130,8 @@ export default function App() {
   useRecurringProcessor(!!settings?.currency)
 
   if (!settings) return null
+  // Applied before rendering so every page sees the same month boundaries.
+  setMonthStartDay(settings.monthStartDay ?? 1)
   if (!settings.currency) return <Welcome />
   if (!settings.onboarded)
     return (
@@ -125,7 +144,7 @@ export default function App() {
   return (
     <>
       <Layout>
-        <Router />
+        <Router key={settings.monthStartDay ?? 1} />
       </Layout>
       <TxSheetHost />
       <Toaster />

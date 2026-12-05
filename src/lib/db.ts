@@ -5,6 +5,15 @@ import {
   SAVINGS_CATEGORY_ID,
   SAVINGS_WITHDRAWAL_CATEGORY_ID,
   type Account,
+  type Attachment,
+  type Favorite,
+  type Person,
+  type Tag,
+  type Transfer,
+  BORROWED_CATEGORY_ID,
+  GOT_BACK_CATEGORY_ID,
+  LENT_CATEGORY_ID,
+  PAID_BACK_CATEGORY_ID,
   type Budget,
   type Category,
   type Goal,
@@ -21,6 +30,11 @@ export interface MetaRow {
 }
 
 export const db = new Dexie('finance-tracker') as Dexie & {
+  transfers: EntityTable<Transfer, 'id'>
+  people: EntityTable<Person, 'id'>
+  tags: EntityTable<Tag, 'id'>
+  attachments: EntityTable<Attachment, 'id'>
+  favorites: EntityTable<Favorite, 'id'>
   transactions: EntityTable<Transaction, 'id'>
   categories: EntityTable<Category, 'id'>
   paymentMethods: EntityTable<PaymentMethod, 'id'>
@@ -114,8 +128,26 @@ db.version(3).upgrade(async (tx) => {
   })
 })
 
+// v4: transfers, people (lend/borrow), tags, receipt photos, favourites.
+db.version(4)
+  .stores({
+    transactions: 'id, date, type, categoryId, accountId, personId, splitId, *tagIds, goalEntryId, recurringId, updatedAt',
+    transfers: 'id, date, fromAccountId, toAccountId, updatedAt',
+    people: 'id, updatedAt',
+    tags: 'id, updatedAt',
+    attachments: 'id, transactionId, updatedAt',
+    favorites: 'id, updatedAt',
+  })
+  .upgrade(async (tx) => {
+    await tx.table('categories').bulkPut(debtCategories())
+  })
+
 export const SYNC_TABLES = [
   'transactions',
+  'transfers',
+  'people',
+  'tags',
+  'favorites',
   'categories',
   'accounts',
   'goals',
@@ -169,6 +201,17 @@ function makeCategories(list: [string, string, string][], type: TxType): Categor
   return list.map(([name, icon, color], i) => stampRow({ name, icon, color, type, order: i }) as Category)
 }
 
+export function debtCategories(): Category[] {
+  const c = (id: string, name: string, icon: string, type: TxType, order: number) =>
+    stampRow({ name, icon, color: '#0ea5e9', type, order, isSystem: true }, id) as Category
+  return [
+    c(LENT_CATEGORY_ID, 'Lent', 'hand-coins', 'expense', 101),
+    c(PAID_BACK_CATEGORY_ID, 'Debt repaid', 'hand-coins', 'expense', 102),
+    c(BORROWED_CATEGORY_ID, 'Borrowed', 'hand-coins', 'income', 101),
+    c(GOT_BACK_CATEGORY_ID, 'Repayment received', 'hand-coins', 'income', 102),
+  ]
+}
+
 async function seed(tx: DexieTx) {
   const categories: Category[] = [
     ...makeCategories(EXPENSE_DEFAULTS, 'expense'),
@@ -182,7 +225,7 @@ async function seed(tx: DexieTx) {
       SAVINGS_WITHDRAWAL_CATEGORY_ID,
     ) as Category,
   ]
-  await tx.table('categories').bulkAdd(categories)
+  await tx.table('categories').bulkAdd([...categories, ...debtCategories()])
   await tx.table('accounts').add(cashAccount())
 }
 

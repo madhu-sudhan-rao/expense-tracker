@@ -189,7 +189,7 @@ ul {
   height: calc(var(--nav-h) + var(--safe-b));
   padding-bottom: var(--safe-b);
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   background: color-mix(in srgb, var(--surface) 92%, transparent);
   backdrop-filter: blur(12px);
   border-top: 1px solid var(--border);
@@ -1709,4 +1709,522 @@ button.danger,
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+}
+
+/* ---------- Calculator ---------- */
+.amount-wrap {
+  display: grid;
+  gap: 6px;
+}
+.amount-wrap.expense .amount-field:focus-within {
+  border-color: var(--expense);
+}
+.amount-wrap.income .amount-field:focus-within {
+  border-color: var(--income);
+}
+.calc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 34px;
+}
+.calc-result {
+  font-weight: 600;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.calc-keys {
+  display: flex;
+  gap: 6px;
+}
+.calc-keys button {
+  width: 38px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.calc-keys button:active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+
+/* ---------- v1.2: quick add, people, split, tags, photos, transfers, reports ---------- */
+.quick-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px;
+  margin: 0 -2px;
+}
+.quick-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 6px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  position: relative;
+}
+.quick-chip:active {
+  transform: scale(0.97);
+}
+.quick-text {
+  display: grid;
+  text-align: left;
+  line-height: 1.15;
+}
+.quick-text > span {
+  font-size: 0.85rem;
+  font-weight: 600;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.quick-text small {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.quick-star {
+  color: #f59e0b;
+  fill: #f59e0b;
+}
+.icon-btn.starred {
+  color: #f59e0b;
+}
+.icon-btn.starred svg {
+  fill: #f59e0b;
+}
+.avatar {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  font-weight: 700;
+  line-height: 1;
+}
+.person-chip {
+  padding: 4px 12px 4px 4px;
+}
+.split-box {
+  display: grid;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.segmented.small-seg button {
+  min-height: 32px;
+  font-size: 0.85rem;
+}
+.split-box .segmented {
+  background: var(--surface);
+}
+.split-box .segmented button.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.share-list {
+  display: grid;
+  gap: 6px;
+}
+.share-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.share-list input {
+  width: 120px;
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  text-align: right;
+  font-size: 16px;
+}
+.tag-chip {
+  padding: 4px 12px 4px 4px;
+}
+.tag-chip.active {
+  border-color: var(--c);
+  background: color-mix(in srgb, var(--c) 12%, var(--surface));
+  color: var(--text);
+}
+.tx-tags {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 3px;
+}
+.tx-tag {
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: var(--c);
+  background: color-mix(in srgb, var(--c) 14%, var(--surface));
+}
+.pill {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  vertical-align: middle;
+}
+.thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.thumb {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+.thumb > button:first-child,
+.thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.thumb-remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+}
+.thumb.add {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 2px;
+  border: 1.5px dashed var(--border);
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.photo-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(0, 0, 0, 0.9);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+.photo-viewer img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 8px;
+}
+.photo-viewer .icon-btn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+}
+.tx-amount.transfer {
+  color: var(--muted);
+}
+.transfer-logos {
+  display: inline-flex;
+  gap: 2px;
+}
+.transfer-arrow {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  margin: -8px 0;
+}
+.account-balance {
+  display: grid;
+  justify-items: end;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  flex: none !important;
+}
+.account-balance small {
+  font-size: 0.75rem;
+}
+.balance-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  align-items: end;
+}
+.balance-summary > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.balance-summary strong {
+  font-size: 1.1rem;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.balance-summary .btn {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+.card.notice > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.card.notice.urgent {
+  background: color-mix(in srgb, var(--expense) 12%, var(--surface));
+}
+.insights .card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.insights ul {
+  display: grid;
+  gap: 10px;
+}
+.insights li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 0.92rem;
+}
+.insights li svg {
+  flex: none;
+  margin-top: 2px;
+}
+.insights li.bad svg {
+  color: var(--expense);
+}
+.insights li.good svg {
+  color: var(--income);
+}
+.insights li.info svg {
+  color: var(--accent);
+}
+.summary.two {
+  grid-template-columns: 1fr 1fr;
+}
+.summary-card small {
+  font-size: 0.75rem;
+}
+.reports-grid {
+  display: grid;
+  gap: 14px;
+}
+@media (min-width: 1000px) {
+  .reports-grid {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+}
+.chart {
+  height: 240px;
+  margin-top: 8px;
+}
+.legend-inline {
+  display: flex;
+  gap: 12px;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.legend-inline span,
+.chart-tip span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.legend-inline i,
+.chart-tip i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  display: inline-block;
+}
+.chart-tip {
+  display: grid;
+  gap: 3px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 0.82rem;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.year-switch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+.top-cats {
+  display: grid;
+  gap: 4px;
+}
+.top-cats button,
+.top-cat-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  padding: 6px;
+  border-radius: 10px;
+}
+.top-cats button.active {
+  background: var(--surface-2);
+}
+.top-cat-main {
+  flex: 1;
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.top-cat-main .budget-top {
+  margin: 0;
+}
+.top-cat-bar {
+  height: 6px;
+  border-radius: 99px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.top-cat-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+}
+.table-wrap {
+  overflow-x: auto;
+}
+.report-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+}
+.report-table th,
+.report-table td {
+  padding: 10px 16px;
+  text-align: right;
+  white-space: nowrap;
+  border-top: 1px solid var(--border);
+}
+.report-table th:first-child,
+.report-table td:first-child {
+  text-align: left;
+}
+.report-table th {
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.report-table tfoot td {
+  font-weight: 700;
+}
+.person-hero {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 8px;
+}
+.person-hero h1 {
+  font-size: 1.3rem;
+}
+.debt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+.subs-totals {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.subs-totals > div {
+  display: grid;
+  min-width: 0;
+}
+.subs-totals .big-number {
+  font-size: 1.15rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.subs-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.subs-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.9rem;
+}
+.inline-select {
+  min-height: 36px;
+  padding: 0 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  max-width: 50%;
+}
+.switch {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+  flex: none;
+}
+.fav-row {
+  display: flex;
+  align-items: center;
+}
+.fav-row > button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.fav-row .icon-btn {
+  margin-right: 8px;
+}
+@media (max-width: 400px) {
+  .bottom-nav a {
+    font-size: 0.66rem;
+  }
 }

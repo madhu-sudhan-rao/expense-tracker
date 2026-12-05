@@ -12,13 +12,26 @@ import {
   type Recurring,
   type Settings,
   type Transaction,
+  type Transfer,
+  type Person,
+  type Tag,
+  type Favorite,
+  type DebtKind,
+  type PayVia,
+  DEBT_CATEGORY,
 } from './types'
 
 const now = () => Date.now()
 
 // ---------- Settings ----------
 
-export const DEFAULT_SETTINGS: Settings = { currency: null, theme: 'system', lastBackupAt: null, onboarded: false }
+export const DEFAULT_SETTINGS: Settings = {
+  currency: null,
+  theme: 'system',
+  lastBackupAt: null,
+  onboarded: false,
+  monthStartDay: 1,
+}
 
 export async function setSetting<K extends keyof Settings>(key: K, value: Settings[K]) {
   await db.meta.put({ key, value })
@@ -34,10 +47,10 @@ export async function getSettings(): Promise<Settings> {
 // ---------- Transactions ----------
 
 export type TxInput = Pick<Transaction, 'type' | 'amount' | 'categoryId' | 'date'> &
-  Partial<Pick<Transaction, 'accountId' | 'via' | 'title' | 'note' | 'recurringId'>>
+  Partial<Pick<Transaction, 'accountId' | 'via' | 'title' | 'note' | 'recurringId' | 'personId' | 'debt' | 'splitId' | 'tagIds'>>
 
 export async function addTransaction(input: TxInput) {
-  const tx = stamp({ accountId: null, via: null, title: '', note: '', goalEntryId: null, recurringId: null, ...input }) as Transaction
+  const tx = stamp({ accountId: null, via: null, title: '', note: '', goalEntryId: null, recurringId: null, personId: null, debt: null, splitId: null, tagIds: [], ...input }) as Transaction
   await db.transactions.add(tx)
   return tx.id
 }
@@ -323,3 +336,233 @@ export async function confirmDue(r: Recurring) {
 export async function skipDue(r: Recurring) {
   await db.recurring.update(r.id, { count: r.count + 1, updatedAt: now() })
 }
+
+// ---------- Transfers ----------
+
+export type TransferInput = Pick<Transfer, 'fromAccountId' | 'toAccountId' | 'amount' | 'date' | 'note'>
+
+export async function saveTransfer(input: TransferInput, id?: string) {
+  if (id) {
+    await db.transfers.update(id, { ...input, updatedAt: now() })
+    return id
+  }
+  const t = stamp(input) as Transfer
+  await db.transfers.add(t)
+  return t.id
+}
+
+export async function deleteTransfer(id: string) {
+  const t = now()
+  await db.transfers.update(id, { deletedAt: t, updatedAt: t })
+  return async () => {
+    await db.transfers.update(id, { deletedAt: null, updatedAt: now() })
+  }
+}
+
+// ---------- Balances ----------
+
+/** Net movement per account from all live transactions and transfers (asset view: cards go negative). */
+export function accountMovements(txs: Transaction[], transfers: Transfer[]) {
+  const m = new Map<string, number>()
+  const add = (id: string | null | undefined, v: number) => {
+    if (id) m.set(id, (m.get(id) ?? 0) + v)
+  }
+  for (const t of txs) if (!t.deletedAt) add(t.accountId, t.type === 'income' ? t.amount : -t.amount)
+  for (const t of transfers) {
+    if (t.deletedAt) continue
+    add(t.fromAccountId, -t.amount)
+    add(t.toAccountId, t.amount)
+  }
+  return m
+}
+
+/** Set an account's current balance; the opening balance is worked out from its history. */
+export async function setCurrentBalance(accountId: string, balance: number) {
+  const [txs, transfers] = await Promise.all([
+    db.transactions.where('accountId').equals(accountId).toArray(),
+    db.transfers.toArray(),
+  ])
+  const moved = accountMovements(txs, transfers.filter((t) => t.fromAccountId === accountId || t.toAccountId === accountId)).get(accountId) ?? 0
+  await db.accounts.update(accountId, { openingBalance: balance - moved, updatedAt: now() })
+}
+
+// ---------- People (lend / borrow) ----------
+
+export async function savePerson(p: Pick<Person, 'name' | 'color'> & { id?: string; archived?: boolean }) {
+  if (p.id) {
+    await db.people.update(p.id, { ...p, updatedAt: now() })
+    return p.id
+  }
+  const person = stamp({ ...p, archived: false }) as Person
+  await db.people.add(person)
+  return person.id
+}
+
+/** Positive: they owe you. Negative: you owe them. */
+export function personBalance(txs: Transaction[]) {
+  let b = 0
+  for (const t of txs) {
+    if (t.deletedAt || !t.debt) continue
+    if (t.debt === 'lent' || t.debt === 'paid_back') b += t.amount
+    else b -= t.amount
+  }
+  return b
+}
+
+export function debtTx(kind: DebtKind, personId: string) {
+  const c = DEBT_CATEGORY[kind]
+  return { type: c.type, categoryId: c.id, personId, debt: kind }
+}
+
+export interface SplitInput {
+  total: number
+  /** null = you paid. */
+  paidBy: string | null
+  /** Shares by person id; 'me' for your own share. */
+  shares: Record<string, number>
+  categoryId: string
+  date: string
+  title: string
+  note: string
+  accountId: string | null
+  via: PayVia | null
+  tagIds: string[]
+}
+
+/**
+ * Split a bill. Your share is an expense in the chosen category.
+ * If you paid, everyone else's share is money you lent them.
+ * If someone else paid, your share is money you borrowed from them.
+ */
+export async function addSplit(input: SplitInput) {
+  const splitId = crypto.randomUUID()
+  const label = input.title || 'Split bill'
+  const ids: string[] = []
+  await db.transaction('rw', db.transactions, async () => {
+    const mine = input.shares.me ?? 0
+    if (mine > 0)
+      ids.push(
+        await addTransaction({
+          type: 'expense',
+          amount: mine,
+          categoryId: input.categoryId,
+          date: input.date,
+          title: input.title,
+          note: input.note,
+          accountId: input.paidBy ? null : input.accountId,
+          via: input.paidBy ? null : input.via,
+          splitId,
+          tagIds: input.tagIds,
+        }),
+      )
+    if (input.paidBy === null) {
+      for (const [pid, amt] of Object.entries(input.shares)) {
+        if (pid === 'me' || amt <= 0) continue
+        ids.push(
+          await addTransaction({
+            ...debtTx('lent', pid),
+            amount: amt,
+            date: input.date,
+            title: label,
+            note: input.note,
+            accountId: input.accountId,
+            via: input.via,
+            splitId,
+            tagIds: input.tagIds,
+          }),
+        )
+      }
+    } else if (mine > 0) {
+      ids.push(
+        await addTransaction({
+          ...debtTx('borrowed', input.paidBy),
+          amount: mine,
+          date: input.date,
+          title: label,
+          note: input.note,
+          splitId,
+          tagIds: input.tagIds,
+        }),
+      )
+    }
+  })
+  return ids
+}
+
+// ---------- Tags ----------
+
+export async function saveTag(t: Omit<Tag, keyof import('./types').SyncFields> & { id?: string }) {
+  if (t.id) {
+    await db.tags.update(t.id, { ...t, updatedAt: now() })
+    return t.id
+  }
+  const tag = stamp(t) as Tag
+  await db.tags.add(tag)
+  return tag.id
+}
+
+export async function deleteTag(id: string) {
+  const t = now()
+  await db.transaction('rw', db.tags, db.transactions, async () => {
+    await db.tags.update(id, { deletedAt: t, updatedAt: t })
+    await db.transactions
+      .where('tagIds')
+      .equals(id)
+      .modify((tx) => {
+        tx.tagIds = (tx.tagIds ?? []).filter((x) => x !== id)
+        tx.updatedAt = t
+      })
+  })
+}
+
+/** Tags that should be applied automatically to a new entry on this date. */
+export async function autoTagsFor(date: string) {
+  const tags = (await db.tags.toArray()).filter(
+    (t) => !t.deletedAt && !t.archived && t.autoApply && (!t.startDate || t.startDate <= date) && (!t.endDate || date <= t.endDate),
+  )
+  return tags.map((t) => t.id)
+}
+
+// ---------- Receipt photos ----------
+
+export async function compressImage(file: Blob, max = 1600, quality = 0.75) {
+  const bitmap = await createImageBitmap(file)
+  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height))
+  const w = Math.round(bitmap.width * scale)
+  const h = Math.round(bitmap.height * scale)
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, w, h)
+  bitmap.close()
+  const blob = await new Promise<Blob>((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('Could not read image'))), 'image/jpeg', quality))
+  return { blob, width: w, height: h }
+}
+
+export async function addAttachments(transactionId: string, images: { blob: Blob; width: number; height: number }[]) {
+  for (const img of images)
+    await db.attachments.add(stamp({ transactionId, blob: img.blob, type: img.blob.type, width: img.width, height: img.height }) as never)
+}
+
+export async function deleteAttachment(id: string) {
+  await db.attachments.update(id, { deletedAt: now(), updatedAt: now() })
+}
+
+// ---------- Favourites ----------
+
+export type FavoriteInput = Pick<Favorite, 'type' | 'amount' | 'categoryId' | 'accountId' | 'via' | 'title' | 'note'>
+
+export async function saveFavorite(f: FavoriteInput) {
+  const count = await db.favorites.count()
+  const fav = stamp({ ...f, order: count }) as Favorite
+  await db.favorites.add(fav)
+  return fav.id
+}
+
+export async function deleteFavorite(id: string) {
+  await db.favorites.update(id, { deletedAt: now(), updatedAt: now() })
+}
+
+/** A key that identifies "the same" entry for favourites and suggestions. */
+export const favKey = (f: { type: string; amount: number; categoryId: string; accountId?: string | null; title?: string }) =>
+  [f.type, f.amount, f.categoryId, f.accountId ?? '', (f.title ?? '').trim().toLowerCase()].join('|')

@@ -1,9 +1,9 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { alive, db } from './db'
-import { getSettings, DEFAULT_SETTINGS } from './ops'
+import { accountMovements, favKey, getSettings, DEFAULT_SETTINGS, personBalance } from './ops'
 import { monthRange, type MonthKey } from './dates'
-import type { Account, Category, Goal, GoalEntry, Settings, TxType } from './types'
+import type { Account, Attachment, Category, Favorite, Goal, GoalEntry, Person, Settings, Tag, Transaction, TxType } from './types'
 
 export function useSettings(): Settings | undefined {
   return useLiveQuery(getSettings, [], undefined)
@@ -122,4 +122,153 @@ export function useMediaQuery(query: string) {
     return () => m.removeEventListener('change', handler)
   }, [query])
   return matches
+}
+
+// ---------- Transfers & balances ----------
+
+export function useTransfersInRange(from: string, to: string) {
+  return useLiveQuery(
+    async () =>
+      (await db.transfers.where('date').between(from, to, true, true).toArray())
+        .filter(alive)
+        .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt),
+    [from, to],
+  )
+}
+
+/** Current balance per account (asset view: a card's amount owed is negative). */
+export function useBalances() {
+  return useLiveQuery(async () => {
+    const [accounts, txs, transfers] = await Promise.all([
+      db.accounts.toArray(),
+      db.transactions.where('accountId').above('').toArray(),
+      db.transfers.toArray(),
+    ])
+    const moved = accountMovements(txs, transfers)
+    return new Map<string, number>(accounts.map((a) => [a.id, (a.openingBalance ?? 0) + (moved.get(a.id) ?? 0)]))
+  }, [])
+}
+
+// ---------- People ----------
+
+export type PersonWithBalance = Person & { balance: number; lastDate: string | null }
+
+export function usePeople(includeArchived = false) {
+  return useLiveQuery(async () => {
+    const [people, txs] = await Promise.all([db.people.toArray(), db.transactions.where('personId').above('').toArray()])
+    const byPerson = new Map<string, Transaction[]>()
+    for (const t of txs) {
+      if (!t.personId || t.deletedAt) continue
+      const l = byPerson.get(t.personId) ?? []
+      l.push(t)
+      byPerson.set(t.personId, l)
+    }
+    return people
+      .filter((p) => alive(p) && (includeArchived || !p.archived))
+      .map((p) => {
+        const l = byPerson.get(p.id) ?? []
+        return {
+          ...p,
+          balance: personBalance(l),
+          lastDate: l.reduce<string | null>((d, t) => (!d || t.date > d ? t.date : d), null),
+        }
+      })
+      .sort((a, b) => Math.abs(b.balance) - Math.abs(a.balance) || a.name.localeCompare(b.name))
+  }, [includeArchived])
+}
+
+export function usePersonMap() {
+  const all = useLiveQuery(() => db.people.toArray(), [])
+  return useMemo(() => new Map<string, Person>((all ?? []).map((p) => [p.id, p])), [all])
+}
+
+// ---------- Tags ----------
+
+export function useTags(includeArchived = false) {
+  return useLiveQuery(async () => {
+    const all = (await db.tags.toArray()).filter(alive)
+    return all
+      .filter((t) => includeArchived || !t.archived)
+      .sort((a, b) => (b.startDate ?? '').localeCompare(a.startDate ?? '') || a.name.localeCompare(b.name))
+  }, [includeArchived])
+}
+
+export function useTagMap() {
+  const all = useLiveQuery(() => db.tags.toArray(), [])
+  return useMemo(() => new Map<string, Tag>((all ?? []).filter(alive).map((t) => [t.id, t])), [all])
+}
+
+// ---------- Photos ----------
+
+export function useAttachments(transactionId: string | undefined) {
+  return useLiveQuery(
+    async () =>
+      transactionId
+        ? ((await db.attachments.where('transactionId').equals(transactionId).toArray()).filter(alive) as Attachment[])
+        : [],
+    [transactionId],
+  )
+}
+
+/** Ids of transactions that have at least one photo. */
+export function useAttachmentIndex() {
+  return useLiveQuery(async () => {
+    const set = new Set<string>()
+    await db.attachments.each((a) => {
+      if (!a.deletedAt) set.add(a.transactionId)
+    })
+    return set
+  }, [])
+}
+
+/** An object URL for a blob, revoked when it changes or the component unmounts. */
+export function useObjectUrl(blob: Blob | undefined) {
+  const url = useMemo(() => (blob ? URL.createObjectURL(blob) : undefined), [blob])
+  useEffect(() => () => {
+    if (url) URL.revokeObjectURL(url)
+  }, [url])
+  return url
+}
+
+// ---------- Favourites & suggestions ----------
+
+export type QuickItem = Pick<Favorite, 'type' | 'amount' | 'categoryId' | 'accountId' | 'via' | 'title' | 'note'> & {
+  id?: string
+  pinned: boolean
+}
+
+/** Pinned favourites first, then up to 4 suggestions from entries you repeat often (last 90 days). */
+export function useQuickItems() {
+  return useLiveQuery(async () => {
+    const favs = ((await db.favorites.toArray()).filter(alive) as Favorite[]).sort((a, b) => a.order - b.order)
+    const since = new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10)
+    const recent = (await db.transactions.where('date').aboveOrEqual(since).toArray()).filter(
+      (t) => alive(t) && !t.goalEntryId && !t.debt && !t.splitId,
+    )
+    const counts = new Map<string, { n: number; t: Transaction }>()
+    for (const t of recent) {
+      const k = favKey(t)
+      const c = counts.get(k)
+      if (c) {
+        c.n++
+        if (t.date > c.t.date) c.t = t
+      } else counts.set(k, { n: 1, t })
+    }
+    const pinnedKeys = new Set(favs.map(favKey))
+    const suggestions = [...counts.entries()]
+      .filter(([k, c]) => c.n >= 3 && !pinnedKeys.has(k))
+      .sort((a, b) => b[1].n - a[1].n)
+      .slice(0, 4)
+      .map(([, { t }]) => ({
+        type: t.type,
+        amount: t.amount,
+        categoryId: t.categoryId,
+        accountId: t.accountId ?? null,
+        via: t.via ?? null,
+        title: t.title ?? '',
+        note: '',
+        pinned: false,
+      }))
+    return [...favs.map((f) => ({ ...f, pinned: true })), ...suggestions] as QuickItem[]
+  }, [])
 }

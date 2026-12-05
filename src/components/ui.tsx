@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { currentMonth, formatMonth, shiftMonth, type MonthKey } from '../lib/dates'
-import { currencySymbol } from '../lib/money'
+import { amountToInput, currencySymbol, formatMoney, isExpression, parseAmount } from '../lib/money'
 import type { LucideIcon } from 'lucide-react'
 import type { Category } from '../lib/types'
 import { ICON_KEYS, ICONS } from '../lib/icons'
@@ -70,27 +70,66 @@ export function AmountField({
   onChange: (v: string) => void
   currency: string
   autoFocus?: boolean
-  tone?: 'expense' | 'income'
+  tone?: 'expense' | 'income' | 'transfer'
   label?: string
 }) {
   const ref = useRef<HTMLInputElement>(null)
   useEffect(() => {
     if (autoFocus) setTimeout(() => ref.current?.focus(), 50)
   }, [autoFocus])
+  const calc = isExpression(value) ? parseAmount(value) : null
+
+  function insert(op: string) {
+    const el = ref.current
+    const start = el?.selectionStart ?? value.length
+    const end = el?.selectionEnd ?? value.length
+    const next = value.slice(0, start) + op + value.slice(end)
+    onChange(next)
+    requestAnimationFrame(() => {
+      el?.focus()
+      el?.setSelectionRange(start + op.length, start + op.length)
+    })
+  }
+
   return (
-    <label className={`amount-field ${tone ?? ''}`}>
-      <span className="sr-only">{label}</span>
-      <span className="amount-symbol">{currencySymbol(currency)}</span>
-      <input
-        ref={ref}
-        inputMode="decimal"
-        placeholder="0"
-        value={value}
-        onChange={(e) => onChange(e.target.value.replace(/[^\d.,]/g, ''))}
-        enterKeyHint="done"
-        autoComplete="off"
-      />
-    </label>
+    <div className={`amount-wrap ${tone ?? ''}`}>
+      <label className="amount-field">
+        <span className="sr-only">{label}</span>
+        <span className="amount-symbol">{currencySymbol(currency)}</span>
+        <input
+          ref={ref}
+          inputMode="decimal"
+          placeholder="0"
+          value={value}
+          onChange={(e) => onChange(e.target.value.replace(/[^\d.,+\-*/×÷()]/g, ''))}
+          onBlur={() => {
+            // Replace a finished calculation with its result.
+            if (calc !== null && calc > 0) onChange(amountToInput(calc))
+          }}
+          enterKeyHint="done"
+          autoComplete="off"
+        />
+      </label>
+      <div className="calc-row">
+        <span className="calc-result" aria-live="polite">
+          {calc !== null ? `= ${formatMoney(calc, currency)}` : ''}
+        </span>
+        <div className="calc-keys" aria-label="Calculator">
+          {['+', '−', '×', '÷'].map((op) => (
+            <button
+              type="button"
+              key={op}
+              tabIndex={-1}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => insert(op === '−' ? '-' : op)}
+              aria-label={{ '+': 'plus', '−': 'minus', '×': 'times', '÷': 'divide' }[op]}
+            >
+              {op}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
   )
 }
 

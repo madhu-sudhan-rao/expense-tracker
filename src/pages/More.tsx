@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { CalendarDays, Camera, Star, Tags, Users } from 'lucide-react'
 import { useSettings } from '../lib/hooks'
 import { allCurrencies } from '../lib/money'
 import { setSetting } from '../lib/ops'
@@ -15,6 +16,8 @@ export function MorePage() {
   const [pickingCurrency, setPickingCurrency] = useState(false)
   const [importText, setImportText] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const [includePhotos, setIncludePhotos] = useState(() => localStorage.getItem('ft:backupPhotos') !== '0')
+  useEffect(() => localStorage.setItem('ft:backupPhotos', includePhotos ? '1' : '0'), [includePhotos])
 
   if (!settings) return null
   const cur = allCurrencies().find((c) => c.code === settings.currency)
@@ -45,10 +48,19 @@ export function MorePage() {
       <section className="card flush mobile-only">
         <ul className="menu">
           <li>
+            <a href="#/accounts"><BankIcon /> <span>Accounts & cards</span> <ChevronRight size={18} /></a>
+          </li>
+          <li>
             <a href="#/budgets"><BudgetIcon /> <span>Budgets</span> <ChevronRight size={18} /></a>
           </li>
           <li>
-            <a href="#/recurring"><RepeatIcon /> <span>Recurring</span> <ChevronRight size={18} /></a>
+            <a href="#/recurring"><RepeatIcon /> <span>Recurring & subscriptions</span> <ChevronRight size={18} /></a>
+          </li>
+          <li>
+            <a href="#/people"><Users /> <span>People (lend & borrow)</span> <ChevronRight size={18} /></a>
+          </li>
+          <li>
+            <a href="#/tags"><Tags /> <span>Tags & trips</span> <ChevronRight size={18} /></a>
           </li>
         </ul>
       </section>
@@ -67,8 +79,24 @@ export function MorePage() {
           <li>
             <a href="#/categories"><TagIcon /> <span>Categories</span> <ChevronRight size={18} /></a>
           </li>
+          <li className="menu-static">
+            <CalendarDays />
+            <span>Month starts on</span>
+            <select
+              className="inline-select"
+              value={settings.monthStartDay ?? 1}
+              onChange={(e) => setSetting('monthStartDay', Number(e.target.value))}
+              aria-label="Month starts on day"
+            >
+              {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
+                <option key={d} value={d}>
+                  {d === 1 ? '1st (calendar month)' : `${d}${d === 2 || d === 22 ? 'nd' : d === 3 || d === 23 ? 'rd' : d === 21 ? 'st' : 'th'}`}
+                </option>
+              ))}
+            </select>
+          </li>
           <li>
-            <a href="#/accounts"><BankIcon /> <span>Accounts & cards</span> <ChevronRight size={18} /></a>
+            <a href="#/favourites"><Star /> <span>Quick-add favourites</span> <ChevronRight size={18} /></a>
           </li>
           <li className="menu-static">
             <ThemeIcon />
@@ -91,12 +119,17 @@ export function MorePage() {
       <section className="card flush">
         <ul className="menu">
           <li>
-            <button onClick={() => exportJson().then(() => toast('Backup downloaded'))}>
+            <button onClick={() => exportJson({ photos: includePhotos }).then(() => toast('Backup downloaded'))}>
               <DownloadIcon /> <span>Export backup (JSON)</span>
               <span className="muted small">
                 {settings.lastBackupAt ? `Last: ${new Date(settings.lastBackupAt).toLocaleDateString()}` : 'Never'}
               </span>
             </button>
+          </li>
+          <li className="menu-static">
+            <Camera />
+            <span>Include receipt photos in backup</span>
+            <input type="checkbox" className="switch" checked={includePhotos} onChange={(e) => setIncludePhotos(e.target.checked)} />
           </li>
           <li>
             <button onClick={() => fileRef.current?.click()}>
