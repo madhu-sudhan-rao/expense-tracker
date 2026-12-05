@@ -1,76 +1,142 @@
 import { useMemo, useState } from 'react'
-import { useCategories, useCategoryMap, useCurrency, useMonthTransactions, useAccountMap, useAccounts } from '../lib/hooks'
-import { currentMonth, dayLabel } from '../lib/dates'
+import { SearchX } from 'lucide-react'
+import {
+  useAccountMap,
+  useAccounts,
+  useAttachmentIndex,
+  useCategories,
+  useCategoryMap,
+  useCurrency,
+  usePeople,
+  usePersonMap,
+  useTagMap,
+  useTags,
+  useTransactionsInRange,
+  useTransfersInRange,
+} from '../lib/hooks'
+import { currentMonth, dayLabel, monthRange, today } from '../lib/dates'
 import { formatMoney, parseAmount } from '../lib/money'
-import type { TxType } from '../lib/types'
+import type { Transaction, Transfer, TxType } from '../lib/types'
 import { Empty, Field, MonthSwitcher, PageHeader, Segmented } from '../components/ui'
-import { TxRow } from '../components/TxRow'
+import { TransferRow, TxRow } from '../components/TxRow'
 import { openTxForm } from '../components/TxSheet'
 import { FilterIcon, SearchIcon } from '../components/Icons'
 import { accountLabel, VIA_OPTIONS } from '../components/brand'
-import { SearchX } from 'lucide-react'
+
+type Period = 'month' | 'all' | 'range'
+type Item = { kind: 'tx'; t: Transaction } | { kind: 'transfer'; t: Transfer }
+
+/** Read "?tag=…&person=…" from the hash, so other pages can link to a filtered list. */
+function hashQuery() {
+  const q = location.hash.split('?')[1] ?? ''
+  return new URLSearchParams(q)
+}
 
 export function TransactionsPage() {
+  const query = hashQuery()
+  const [period, setPeriod] = useState<Period>(query.get('tag') || query.get('person') ? 'all' : 'month')
   const [month, setMonth] = useState(currentMonth())
-  const [type, setType] = useState<'all' | TxType>('all')
+  const [rangeFrom, setRangeFrom] = useState(monthRange(currentMonth())[0])
+  const [rangeTo, setRangeTo] = useState(today())
+  const [type, setType] = useState<'all' | TxType | 'transfer'>('all')
   const [q, setQ] = useState('')
-  const [showFilters, setShowFilters] = useState(false)
+  const [showFilters, setShowFilters] = useState(!!(query.get('tag') || query.get('person')))
   const [categoryId, setCategoryId] = useState('')
   const [pmId, setPmId] = useState('')
   const [viaF, setViaF] = useState('')
+  const [personF, setPersonF] = useState(query.get('person') ?? '')
+  const [tagF, setTagF] = useState(query.get('tag') ?? '')
   const [minAmt, setMinAmt] = useState('')
   const [maxAmt, setMaxAmt] = useState('')
 
+  const [from, to] =
+    period === 'month' ? monthRange(month) : period === 'all' ? ['0000-01-01', '9999-12-31'] : [rangeFrom || '0000-01-01', rangeTo || '9999-12-31']
+
   const currency = useCurrency()
-  const txs = useMonthTransactions(month)
+  const txs = useTransactionsInRange(from, to)
+  const transfers = useTransfersInRange(from, to)
   const cats = useCategoryMap()
   const accounts = useAccountMap()
-  const catList = useCategories(type === 'all' ? undefined : type, true)
+  const people = usePersonMap()
+  const tagMap = useTagMap()
+  const photos = useAttachmentIndex()
+  const catList = useCategories(type === 'expense' || type === 'income' ? type : undefined, true)
   const accList = useAccounts(true)
+  const peopleList = usePeople(true)
+  const tagList = useTags(true)
 
-  const filtered = useMemo(() => {
+  const items = useMemo(() => {
     const s = q.trim().toLowerCase()
     const min = parseAmount(minAmt)
     const max = parseAmount(maxAmt)
-    return (txs ?? []).filter((t) => {
-      if (type !== 'all' && t.type !== type) return false
-      if (categoryId && t.categoryId !== categoryId) return false
-      if (pmId && t.accountId !== pmId) return false
-      if (viaF && t.via !== viaF) return false
-      if (min !== null && t.amount < min) return false
-      if (max !== null && t.amount > max) return false
-      if (s) {
-        const cat = cats.get(t.categoryId)?.name.toLowerCase() ?? ''
-        const pm = t.accountId ? (accounts.get(t.accountId)?.name.toLowerCase() ?? '') : ''
-        if (!(t.title ?? '').toLowerCase().includes(s) && !(t.note ?? '').toLowerCase().includes(s) && !cat.includes(s) && !pm.includes(s)) return false
+    const out: Item[] = []
+    const amountOk = (a: number) => (min === null || a >= min) && (max === null || a <= max)
+    if (type !== 'transfer') {
+      for (const t of txs ?? []) {
+        if (type !== 'all' && t.type !== type) continue
+        if (categoryId && t.categoryId !== categoryId) continue
+        if (pmId && t.accountId !== pmId) continue
+        if (viaF && t.via !== viaF) continue
+        if (personF && t.personId !== personF) continue
+        if (tagF && !(t.tagIds ?? []).includes(tagF)) continue
+        if (!amountOk(t.amount)) continue
+        if (s) {
+          const hay = [
+            t.title,
+            t.note,
+            cats.get(t.categoryId)?.name,
+            t.accountId ? accounts.get(t.accountId)?.name : '',
+            t.personId ? people.get(t.personId)?.name : '',
+            ...(t.tagIds ?? []).map((id) => tagMap.get(id)?.name),
+          ]
+            .join(' ')
+            .toLowerCase()
+          if (!hay.includes(s)) continue
+        }
+        out.push({ kind: 'tx', t })
       }
-      return true
-    })
-  }, [txs, type, categoryId, pmId, viaF, minAmt, maxAmt, q, cats, accounts])
+    }
+    // Transfers aren't income or expense, so category/person/tag/via filters exclude them.
+    if ((type === 'all' || type === 'transfer') && !categoryId && !viaF && !personF && !tagF) {
+      for (const t of transfers ?? []) {
+        if (pmId && t.fromAccountId !== pmId && t.toAccountId !== pmId) continue
+        if (!amountOk(t.amount)) continue
+        if (s) {
+          const hay = [t.note, accounts.get(t.fromAccountId)?.name, accounts.get(t.toAccountId)?.name, 'transfer'].join(' ').toLowerCase()
+          if (!hay.includes(s)) continue
+        }
+        out.push({ kind: 'transfer', t })
+      }
+    }
+    return out.sort((a, b) => b.t.date.localeCompare(a.t.date) || b.t.createdAt - a.t.createdAt)
+  }, [txs, transfers, type, categoryId, pmId, viaF, personF, tagF, minAmt, maxAmt, q, cats, accounts, people, tagMap])
 
   const groups = useMemo(() => {
-    const map = new Map<string, typeof filtered>()
-    for (const t of filtered) {
-      const list = map.get(t.date) ?? []
-      list.push(t)
-      map.set(t.date, list)
+    const map = new Map<string, Item[]>()
+    for (const it of items) {
+      const list = map.get(it.t.date) ?? []
+      list.push(it)
+      map.set(it.t.date, list)
     }
     return [...map.entries()]
-  }, [filtered])
+  }, [items])
 
-  const totals = filtered.reduce(
-    (acc, t) => {
-      acc[t.type] += t.amount
+  const totals = items.reduce(
+    (acc, it) => {
+      if (it.kind === 'tx') acc[it.t.type] += it.t.amount
       return acc
     },
     { income: 0, expense: 0 },
   )
-  const activeFilterCount = [categoryId, pmId, viaF, minAmt, maxAmt].filter(Boolean).length
+  const activeFilterCount = [categoryId, pmId, viaF, personF, tagF, minAmt, maxAmt].filter(Boolean).length
+  const loading = !txs || !transfers
 
   function clearFilters() {
     setCategoryId('')
     setPmId('')
     setViaF('')
+    setPersonF('')
+    setTagF('')
     setMinAmt('')
     setMaxAmt('')
   }
@@ -78,13 +144,34 @@ export function TransactionsPage() {
   return (
     <div className="page">
       <PageHeader title="Transactions">
-        <MonthSwitcher month={month} onChange={setMonth} />
+        {period === 'month' && <MonthSwitcher month={month} onChange={setMonth} />}
       </PageHeader>
+
+      <Segmented
+        value={period}
+        onChange={setPeriod}
+        ariaLabel="Period"
+        options={[
+          { value: 'month', label: 'Month' },
+          { value: 'all', label: 'All time' },
+          { value: 'range', label: 'Date range' },
+        ]}
+      />
+      {period === 'range' && (
+        <div className="field-row">
+          <Field label="From">
+            <input type="date" value={rangeFrom} onChange={(e) => setRangeFrom(e.target.value)} />
+          </Field>
+          <Field label="To">
+            <input type="date" value={rangeTo} onChange={(e) => setRangeTo(e.target.value)} />
+          </Field>
+        </div>
+      )}
 
       <div className="toolbar">
         <div className="search-box grow">
           <SearchIcon size={18} />
-          <input placeholder="Search names, notes, categories…" value={q} onChange={(e) => setQ(e.target.value)} type="search" />
+          <input placeholder="Search names, notes, people, tags…" value={q} onChange={(e) => setQ(e.target.value)} type="search" />
         </div>
         <button
           className={`btn icon-label ${showFilters || activeFilterCount ? 'active' : ''}`}
@@ -107,6 +194,7 @@ export function TransactionsPage() {
           { value: 'all', label: 'All' },
           { value: 'expense', label: 'Expenses', tone: 'expense' },
           { value: 'income', label: 'Income', tone: 'income' },
+          { value: 'transfer', label: 'Transfers' },
         ]}
       />
 
@@ -147,6 +235,28 @@ export function TransactionsPage() {
                 ))}
               </select>
             </Field>
+            <Field label="Tag">
+              <select value={tagF} onChange={(e) => setTagF(e.target.value)}>
+                <option value="">Any</option>
+                {(tagList ?? []).map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          <div className="field-row">
+            <Field label="Person">
+              <select value={personF} onChange={(e) => setPersonF(e.target.value)}>
+                <option value="">Anyone</option>
+                {(peopleList ?? []).map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
             <span />
           </div>
           <div className="field-row">
@@ -172,12 +282,15 @@ export function TransactionsPage() {
         <span>
           Out <strong className="expense">{formatMoney(totals.expense, currency)}</strong>
         </span>
-        <span className="muted">{filtered.length} items</span>
+        <span className="muted">{items.length} items</span>
       </div>
 
-      {txs && groups.length === 0 ? (
-        <Empty icon={SearchX} title={txs.length === 0 ? 'No transactions this month' : 'Nothing matches your filters'}>
-          {txs.length === 0 && (
+      {!loading && groups.length === 0 ? (
+        <Empty
+          icon={SearchX}
+          title={(txs?.length ?? 0) + (transfers?.length ?? 0) === 0 ? 'No transactions in this period' : 'Nothing matches your filters'}
+        >
+          {(txs?.length ?? 0) === 0 && (
             <button className="btn small primary" onClick={() => openTxForm()}>
               Add transaction
             </button>
@@ -185,23 +298,36 @@ export function TransactionsPage() {
         </Empty>
       ) : (
         groups.map(([date, list]) => {
-          const dayNet = list.reduce((s, t) => s + (t.type === 'income' ? t.amount : -t.amount), 0)
+          const dayNet = list.reduce((s, it) => (it.kind === 'tx' ? s + (it.t.type === 'income' ? it.t.amount : -it.t.amount) : s), 0)
           return (
             <section key={date} className="day-group">
               <header className="day-header">
                 <span>{dayLabel(date)}</span>
-                <span className={dayNet < 0 ? 'expense' : 'income'}>{formatMoney(dayNet, currency, { sign: true })}</span>
+                {dayNet !== 0 && <span className={dayNet < 0 ? 'expense' : 'income'}>{formatMoney(dayNet, currency, { sign: true })}</span>}
               </header>
               <div className="tx-list card flush">
-                {list.map((t) => (
-                  <TxRow
-                    key={t.id}
-                    tx={t}
-                    category={cats.get(t.categoryId)}
-                    account={t.accountId ? accounts.get(t.accountId) : undefined}
-                    currency={currency}
-                  />
-                ))}
+                {list.map((it) =>
+                  it.kind === 'tx' ? (
+                    <TxRow
+                      key={it.t.id}
+                      tx={it.t}
+                      category={cats.get(it.t.categoryId)}
+                      account={it.t.accountId ? accounts.get(it.t.accountId) : undefined}
+                      person={it.t.personId ? people.get(it.t.personId) : undefined}
+                      tags={(it.t.tagIds ?? []).map((id) => tagMap.get(id)!).filter(Boolean)}
+                      hasPhoto={photos?.has(it.t.id)}
+                      currency={currency}
+                    />
+                  ) : (
+                    <TransferRow
+                      key={it.t.id}
+                      t={it.t}
+                      from={accounts.get(it.t.fromAccountId)}
+                      to={accounts.get(it.t.toAccountId)}
+                      currency={currency}
+                    />
+                  ),
+                )}
               </div>
             </section>
           )

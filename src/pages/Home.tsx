@@ -9,8 +9,16 @@ import {
   useAccountMap,
   useRecurring,
   useSettings,
+  useAccounts,
+  useBalances,
+  useTransactionsInRange,
 } from '../lib/hooks'
-import { currentMonth, formatDate, today } from '../lib/dates'
+import { currentMonth, formatDate, monthRange, shiftMonth, today } from '../lib/dates'
+import { buildInsights } from '../lib/insights'
+import { cardDue } from './Accounts'
+import { QuickAddRow } from '../components/pickers'
+import { AccountLogo } from '../components/brand'
+import { CreditCard, Lightbulb, TrendingDown, TrendingUp } from 'lucide-react'
 import { formatMoney } from '../lib/money'
 import { confirmDue, nextDue, skipDue } from '../lib/ops'
 import { exportJson } from '../lib/backup'
@@ -32,6 +40,23 @@ export function HomePage() {
   const budgets = useBudgets()
   const recurring = useRecurring()
   const settings = useSettings()
+  const accountList = useAccounts()
+  const balances = useBalances()
+  const [pf, pt] = monthRange(shiftMonth(month, -1))
+  const prevTxs = useTransactionsInRange(pf, pt)
+
+  const insights = useMemo(
+    () => (txs && prevTxs ? buildInsights(month, txs, prevTxs, cats, currency, today()) : []),
+    [month, txs, prevTxs, cats, currency],
+  )
+
+  const cardAlerts = (accountList ?? [])
+    .filter((a) => a.kind === 'card')
+    .map((a) => {
+      const owed = -(balances?.get(a.id) ?? 0)
+      return { a, owed, due: cardDue(a, owed) }
+    })
+    .filter((x) => x.due && x.due.days <= 7)
 
   const totals = useMemo(() => {
     let income = 0
@@ -99,6 +124,39 @@ export function HomePage() {
           <strong>{formatMoney(net, currency, { sign: true })}</strong>
         </div>
       </section>
+
+      <QuickAddRow onPick={(q) => openTxForm({ prefill: { ...q, date: today() } })} />
+
+      {cardAlerts.map(({ a, owed, due: d }) => (
+        <section key={a.id} className={`card notice ${d!.days <= 2 ? 'urgent' : ''}`}>
+          <span>
+            <AccountLogo account={a} size="sm" />
+            <span>
+              <strong>{a.name}</strong> bill of {formatMoney(owed, currency)}{' '}
+              {d!.days === 0 ? 'is due today' : d!.days === 1 ? 'is due tomorrow' : `is due in ${d!.days} days`} ({formatDate(d!.date)})
+            </span>
+          </span>
+          <button className="btn small primary" onClick={() => openTxForm({ mode: 'transfer', transferPrefill: { toAccountId: a.id, amount: owed } })}>
+            <CreditCard size={16} /> Pay
+          </button>
+        </section>
+      ))}
+
+      {insights.length > 0 && (
+        <section className="card insights">
+          <h2 className="card-title">
+            <Lightbulb size={18} /> Insights
+          </h2>
+          <ul>
+            {insights.map((i, k) => (
+              <li key={k} className={i.tone}>
+                {i.tone === 'bad' ? <TrendingUp size={16} /> : i.tone === 'good' ? <TrendingDown size={16} /> : <Lightbulb size={16} />}
+                <span>{i.text}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {due.length > 0 && (
         <section className="card">

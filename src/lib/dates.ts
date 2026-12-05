@@ -13,10 +13,21 @@ export function parseDate(s: string) {
 
 export const today = () => toDateStr(new Date())
 
-/** "YYYY-MM" */
+/** "YYYY-MM": a budget month (cycle). With a custom start day, "2026-11" means 25 Nov – 24 Dec. */
 export type MonthKey = string
 
-export const monthOf = (date: string): MonthKey => date.slice(0, 7)
+let monthStartDay = 1
+/** Day of the month a cycle starts on (1–28), e.g. salary day. */
+export function setMonthStartDay(day: number) {
+  monthStartDay = Math.min(28, Math.max(1, Math.round(day) || 1))
+}
+export const getMonthStartDay = () => monthStartDay
+
+/** The cycle a date belongs to. */
+export function monthOf(date: string): MonthKey {
+  const key = date.slice(0, 7)
+  return Number(date.slice(8, 10)) >= monthStartDay ? key : shiftMonth(key, -1)
+}
 export const currentMonth = () => monthOf(today())
 
 export function shiftMonth(month: MonthKey, delta: number): MonthKey {
@@ -27,13 +38,33 @@ export function shiftMonth(month: MonthKey, delta: number): MonthKey {
 
 export function monthRange(month: MonthKey): [string, string] {
   const [y, m] = month.split('-').map(Number)
-  const last = new Date(y, m, 0).getDate()
-  return [`${month}-01`, `${month}-${pad(last)}`]
+  if (monthStartDay === 1) {
+    const last = new Date(y, m, 0).getDate()
+    return [`${month}-01`, `${month}-${pad(last)}`]
+  }
+  return [`${month}-${pad(monthStartDay)}`, toDateStr(new Date(y, m, monthStartDay - 1))]
 }
 
 export function formatMonth(month: MonthKey, short = false) {
   const [y, m] = month.split('-').map(Number)
-  return new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: short ? 'short' : 'long', year: 'numeric' })
+  if (monthStartDay === 1)
+    return new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: short ? 'short' : 'long', year: 'numeric' })
+  const [from, to] = monthRange(month)
+  const f = (d: string) => parseDate(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+  return short ? parseDate(from).toLocaleDateString(undefined, { month: 'short', year: '2-digit' }) : `${f(from)} – ${f(to)}`
+}
+
+/** Days elapsed in a cycle up to `date` (1-based), and its total length. */
+export function cycleProgress(month: MonthKey, date = today()) {
+  const [from, to] = monthRange(month)
+  const total = Math.round((parseDate(to).getTime() - parseDate(from).getTime()) / 86400000) + 1
+  const done = Math.round((parseDate(date).getTime() - parseDate(from).getTime()) / 86400000) + 1
+  return { done: Math.max(0, Math.min(total, done)), total }
+}
+
+export function addDays(date: string, n: number) {
+  const d = parseDate(date)
+  return toDateStr(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n))
 }
 
 export function formatDate(date: string, style: 'short' | 'long' = 'short') {
@@ -97,4 +128,21 @@ export function describeFrequency(freq: Frequency, interval: number) {
   const unit = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' }[freq]
   if (interval === 1) return { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly' }[freq]
   return `Every ${interval} ${unit}s`
+}
+
+/** Next date (today or later) that falls on `day` of a month, clamped to short months. */
+export function nextDayOfMonth(day: number, from = today()) {
+  const f = parseDate(from)
+  for (let i = 0; i < 2; i++) {
+    const y = f.getFullYear()
+    const m = f.getMonth() + i
+    const last = new Date(y, m + 1, 0).getDate()
+    const d = toDateStr(new Date(y, m, Math.min(day, last)))
+    if (d >= from) return d
+  }
+  return from
+}
+
+export function daysBetween(from: string, to: string) {
+  return Math.round((parseDate(to).getTime() - parseDate(from).getTime()) / 86400000)
 }

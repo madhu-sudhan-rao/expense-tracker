@@ -20,9 +20,9 @@ export function RecurringPage() {
   const [editing, setEditing] = useState<Recurring | 'new' | null>(null)
 
   const sorted = [...(rules ?? [])].sort((a, b) => (nextDue(a) ?? '9999').localeCompare(nextDue(b) ?? '9999'))
-  const monthlyOut = (rules ?? [])
-    .filter((r) => r.type === 'expense' && !r.paused && nextDue(r))
-    .reduce((s, r) => s + monthlyEquivalent(r), 0)
+  const activeExpenses = (rules ?? []).filter((r) => r.type === 'expense' && !r.paused && nextDue(r))
+  const yearlyOut = activeExpenses.reduce((s, r) => s + yearlyEquivalent(r), 0)
+  const monthlyOut = Math.round(yearlyOut / 12)
 
   return (
     <div className="page">
@@ -33,9 +33,35 @@ export function RecurringPage() {
       </PageHeader>
 
       {monthlyOut > 0 && (
-        <section className="card">
-          <span className="muted small">Recurring expenses, per month (approx.)</span>
-          <strong className="big-number">{formatMoney(monthlyOut, currency)}</strong>
+        <section className="card subs-summary">
+          <h2 className="card-title">Subscriptions & regular bills</h2>
+          <div className="subs-totals">
+            <div>
+              <span className="muted small">Per month</span>
+              <strong className="big-number">{formatMoney(monthlyOut, currency)}</strong>
+            </div>
+            <div>
+              <span className="muted small">Per year</span>
+              <strong className="big-number">{formatMoney(yearlyOut, currency)}</strong>
+            </div>
+            <div>
+              <span className="muted small">Active</span>
+              <strong className="big-number">{activeExpenses.length}</strong>
+            </div>
+          </div>
+          <ul className="subs-list">
+            {activeExpenses
+              .map((r) => ({ r, m: monthlyEquivalent(r) }))
+              .sort((a, b) => b.m - a.m)
+              .map(({ r, m }) => (
+                <li key={r.id}>
+                  <span>{r.title || r.note || cats.get(r.categoryId)?.name}</span>
+                  <span className="muted small">
+                    {formatMoney(m, currency, { hideZeroDecimals: true })}/mo · {formatMoney(yearlyEquivalent(r), currency, { hideZeroDecimals: true })}/yr
+                  </span>
+                </li>
+              ))}
+          </ul>
         </section>
       )}
 
@@ -80,9 +106,13 @@ export function RecurringPage() {
   )
 }
 
-function monthlyEquivalent(r: Recurring) {
-  const per = { daily: 30.44, weekly: 4.35, monthly: 1, yearly: 1 / 12 }[r.frequency]
+function yearlyEquivalent(r: Recurring) {
+  const per = { daily: 365, weekly: 52, monthly: 12, yearly: 1 }[r.frequency]
   return Math.round((r.amount * per) / r.interval)
+}
+
+function monthlyEquivalent(r: Recurring) {
+  return Math.round(yearlyEquivalent(r) / 12)
 }
 
 function RecurringSheet({ rule, onClose }: { rule?: Recurring; onClose: () => void }) {

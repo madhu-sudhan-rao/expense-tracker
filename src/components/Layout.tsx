@@ -12,10 +12,12 @@ import {
   BudgetIcon,
   BankIcon,
 } from './Icons'
+import { BarChart3, Tags, Users } from 'lucide-react'
 
 const MOBILE_NAV = [
   { path: '/', label: 'Home', Icon: HomeIcon },
-  { path: '/transactions', label: 'Transactions', Icon: ListIcon },
+  { path: '/transactions', label: 'Activity', Icon: ListIcon },
+  { path: '/reports', label: 'Reports', Icon: BarChart3 },
   { path: '/goals', label: 'Goals', Icon: TargetIcon },
   { path: '/more', label: 'More', Icon: MoreIcon },
 ]
@@ -23,19 +25,22 @@ const MOBILE_NAV = [
 const DESKTOP_NAV = [
   { path: '/', label: 'Home', Icon: HomeIcon },
   { path: '/transactions', label: 'Transactions', Icon: ListIcon },
+  { path: '/reports', label: 'Reports', Icon: BarChart3 },
   { path: '/goals', label: 'Goals', Icon: TargetIcon },
   { path: '/budgets', label: 'Budgets', Icon: BudgetIcon },
-  { path: '/recurring', label: 'Recurring', Icon: RepeatIcon },
   { path: '/accounts', label: 'Accounts', Icon: BankIcon },
+  { path: '/recurring', label: 'Recurring', Icon: RepeatIcon },
+  { path: '/people', label: 'People', Icon: Users },
+  { path: '/tags', label: 'Tags & trips', Icon: Tags },
   { path: '/more', label: 'Settings', Icon: SettingsIcon },
 ]
 
-const MORE_CHILDREN = ['/budgets', '/recurring', '/categories', '/accounts', '/more']
+const MORE_CHILDREN = ['/budgets', '/recurring', '/categories', '/accounts', '/people', '/tags', '/favourites', '/more']
 
 function isActive(route: string, path: string, mobile: boolean) {
   if (path === '/') return route === '/'
   if (mobile && path === '/more') return MORE_CHILDREN.some((p) => route.startsWith(p))
-  if (!mobile && path === '/more') return ['/more', '/categories'].some((p) => route.startsWith(p))
+  if (!mobile && path === '/more') return ['/more', '/categories', '/favourites'].some((p) => route.startsWith(p))
   return route.startsWith(path)
 }
 

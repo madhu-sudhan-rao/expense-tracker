@@ -1,7 +1,10 @@
 import { useRef, useState } from 'react'
 import { ImagePlus, X } from 'lucide-react'
 import { BANKS, brandFor, NETWORKS, WALLETS } from '../lib/institutions'
-import { saveAccount, setAccountArchived } from '../lib/ops'
+import { saveAccount, setAccountArchived, setCurrentBalance } from '../lib/ops'
+import { useBalances, useCurrency } from '../lib/hooks'
+import { amountToInput, parseAmount } from '../lib/money'
+import { AmountField } from './ui'
 import type { Account, AccountKind } from '../lib/types'
 import { Sheet } from './Sheet'
 import { Field, Segmented } from './ui'
@@ -57,6 +60,16 @@ export function AccountSheet({
   const [logo, setLogo] = useState<string | null>(account?.logo ?? null)
   const [error, setError] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
+  const currency = useCurrency()
+  const balances = useBalances()
+  const current = account ? (balances?.get(account.id) ?? 0) : 0
+  // Cards are shown as "amount owed" (positive), stored as a negative asset value.
+  const shownCurrent = account?.kind === 'card' || (!account && kind === 'card') ? -current : current
+  const [balanceInput, setBalanceInput] = useState<string | null>(null)
+  const balanceText = balanceInput ?? (account && balances ? amountToInput(Math.abs(shownCurrent)) : '')
+  const [creditLimit, setCreditLimit] = useState(account?.creditLimit ? amountToInput(account.creditLimit) : '')
+  const [statementDay, setStatementDay] = useState(account?.statementDay ? String(account.statementDay) : '')
+  const [dueDay, setDueDay] = useState(account?.dueDay ? String(account.dueDay) : '')
 
   const brands = kind === 'wallet' ? WALLETS : BANKS
   const instDisplay = institution === 'other' ? institutionName.trim() : (brandFor(institution)?.name ?? '')
@@ -82,6 +95,9 @@ export function AccountSheet({
       if (institution === 'other' && !institutionName.trim()) return setError('Enter the bank or wallet name')
       if (last4 && !/^\d{4}$/.test(last4)) return setError('Last 4 digits should be 4 numbers')
     }
+    const day = (v: string) => (v ? Math.min(31, Math.max(1, parseInt(v) || 1)) : null)
+    const bal = balanceInput !== null && balanceInput.trim() !== '' ? parseAmount(balanceInput) : null
+    if (balanceInput !== null && balanceInput.trim() !== '' && bal === null) return setError('Check the balance amount')
     const finalName = name.trim() || suggestedName(institution, institutionName) || KIND_LABEL[kind]
     const id = await saveAccount({
       id: account?.id,
@@ -94,7 +110,11 @@ export function AccountSheet({
       network: kind === 'card' && !isCash ? network || null : null,
       logo,
       archived: account?.archived ?? false,
+      creditLimit: kind === 'card' && !isCash && creditLimit ? parseAmount(creditLimit) : null,
+      statementDay: kind === 'card' && !isCash ? day(statementDay) : null,
+      dueDay: kind === 'card' && !isCash ? day(dueDay) : null,
     })
+    if (bal !== null) await setCurrentBalance(id, kind === 'card' && !isCash ? -bal : bal)
     toast(account ? 'Account updated' : `${KIND_LABEL[kind]} added`)
     onSaved?.(id)
     onClose()
@@ -259,6 +279,32 @@ export function AccountSheet({
             </Field>
           )}
         </div>
+
+        <AmountField
+          label={kind === 'card' && !isCash ? 'Amount owed now' : 'Current balance'}
+          value={balanceText}
+          onChange={(v) => setBalanceInput(v)}
+          currency={currency}
+        />
+        <p className="muted small center">
+          {kind === 'card' && !isCash ? 'Amount owed on the card today' : 'Balance today'} — the app keeps it up to date from your entries.
+        </p>
+
+        {kind === 'card' && !isCash && (
+          <>
+            <Field label="Credit limit">
+              <input inputMode="decimal" value={creditLimit} onChange={(e) => setCreditLimit(e.target.value)} placeholder="Optional" />
+            </Field>
+            <div className="field-row">
+              <Field label="Statement day">
+                <input inputMode="numeric" value={statementDay} onChange={(e) => setStatementDay(e.target.value.replace(/\D/g, '').slice(0, 2))} placeholder="e.g. 15" />
+              </Field>
+              <Field label="Payment due day">
+                <input inputMode="numeric" value={dueDay} onChange={(e) => setDueDay(e.target.value.replace(/\D/g, '').slice(0, 2))} placeholder="e.g. 5" />
+              </Field>
+            </div>
+          </>
+        )}
 
         <div className="field">
           <span className="field-label">Logo</span>

@@ -1,14 +1,14 @@
-import { alive, db, stamp, SYNC_TABLES, type SyncTable } from './db'
+import { alive, db, debtCategories, stamp, SYNC_TABLES, type SyncTable } from './db'
 import { EMOJI_TO_ICON } from './icons'
 import { SCALE } from './money'
 import { setSetting } from './ops'
 import { today } from './dates'
-import { CASH_ACCOUNT_ID, type Account, type PayVia, type SyncFields } from './types'
+import { CASH_ACCOUNT_ID, type Account, type Attachment, type Category, type PayVia, type SyncFields } from './types'
 
 const VIA_LABEL: Record<PayVia, string> = { upi: 'UPI', swipe: 'Swipe', netbanking: 'Net banking', cheque: 'Cheque' }
 
 const APP_ID = 'finance-tracker'
-const BACKUP_VERSION = 2
+const BACKUP_VERSION = 3
 
 interface BackupFile {
   app: string
@@ -16,7 +16,19 @@ interface BackupFile {
   exportedAt: string
   settings: Record<string, unknown>
   data: Record<SyncTable, SyncFields[]>
+  /** Receipt photos as data URLs (optional). */
+  attachments?: (Omit<Attachment, 'blob'> & { dataUrl: string })[]
 }
+
+const blobToDataUrl = (b: Blob) =>
+  new Promise<string>((res, rej) => {
+    const r = new FileReader()
+    r.onload = () => res(r.result as string)
+    r.onerror = rej
+    r.readAsDataURL(b)
+  })
+
+const dataUrlToBlob = async (u: string) => (await fetch(u)).blob()
 
 function download(filename: string, content: string, mime: string) {
   const blob = new Blob([content], { type: mime })
@@ -30,7 +42,7 @@ function download(filename: string, content: string, mime: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export async function exportJson() {
+export async function exportJson(opts: { photos?: boolean } = {}) {
   const data = {} as BackupFile['data']
   for (const t of SYNC_TABLES) data[t] = (await db.table(t).toArray()) as SyncFields[]
   const settings: Record<string, unknown> = {}
@@ -41,6 +53,12 @@ export async function exportJson() {
     exportedAt: new Date().toISOString(),
     settings,
     data,
+  }
+  if (opts.photos !== false) {
+    const atts = (await db.attachments.toArray()).filter(alive)
+    file.attachments = await Promise.all(
+      atts.map(async ({ blob, ...rest }) => ({ ...rest, dataUrl: await blobToDataUrl(blob) })),
+    )
   }
   download(`finance-backup-${today()}.json`, JSON.stringify(file), 'application/json')
   await setSetting('lastBackupAt', Date.now())
@@ -63,11 +81,27 @@ export async function importJson(text: string, mode: 'merge' | 'replace'): Promi
   if (file.version < 2) upgradeV1(file)
   normalizeVia(file)
 
+  // Decode photos before the database transaction (it can't wait on other async work).
+  const photos: Attachment[] = []
+  for (const a of file.attachments ?? []) {
+    try {
+      const { dataUrl, ...rest } = a
+      photos.push({ ...rest, blob: await dataUrlToBlob(dataUrl) } as Attachment)
+    } catch {
+      /* skip a broken photo */
+    }
+  }
+
   let added = 0
   let updated = 0
-  await db.transaction('rw', [...SYNC_TABLES.map((t) => db.table(t)), db.meta], async () => {
+  await db.transaction('rw', [...SYNC_TABLES.map((t) => db.table(t)), db.meta, db.attachments], async () => {
     if (mode === 'replace') {
       for (const t of SYNC_TABLES) await db.table(t).clear()
+      await db.attachments.clear()
+    }
+    for (const p of photos) {
+      const existing = mode === 'merge' ? await db.attachments.get(p.id) : undefined
+      if (!existing || (p.updatedAt ?? 0) > (existing.updatedAt ?? 0)) await db.attachments.put(p)
     }
     for (const t of SYNC_TABLES) {
       const rows = file.data[t] ?? []
@@ -84,6 +118,8 @@ export async function importJson(text: string, mode: 'merge' | 'replace'): Promi
         }
       }
     }
+    // Older backups don't have the lend/borrow categories.
+    for (const c of debtCategories()) if (!(await db.categories.get(c.id))) await db.categories.add(c as Category)
     if (!(await db.accounts.get(CASH_ACCOUNT_ID))) {
       await db.accounts.add(stamp({ kind: 'cash', name: 'Cash', institution: 'cash', order: 0, archived: false }, CASH_ACCOUNT_ID) as Account)
     }
@@ -124,6 +160,9 @@ function csvCell(v: string | number) {
 }
 
 export async function exportCsv() {
+  const [people, tags] = await Promise.all([db.people.toArray(), db.tags.toArray()])
+  const personName = new Map(people.map((p) => [p.id, p.name]))
+  const tagName = new Map(tags.map((t) => [t.id, t.name]))
   const [txs, cats, accounts, entries, goals] = await Promise.all([
     db.transactions.toArray(),
     db.categories.toArray(),
@@ -149,8 +188,10 @@ export async function exportCsv() {
       t.via ? (VIA_LABEL[t.via] ?? '') : '',
       t.note ?? '',
       t.goalEntryId ? (entryGoal.get(t.goalEntryId) ?? '') : '',
+      t.personId ? (personName.get(t.personId) ?? '') : '',
+      (t.tagIds ?? []).map((id) => tagName.get(id) ?? '').filter(Boolean).join('; '),
     ])
-  const header = ['Date', 'Type', 'Category', 'Amount', 'Account', 'Name', 'Via', 'Note', 'Goal']
+  const header = ['Date', 'Type', 'Category', 'Amount', 'Account', 'Name', 'Via', 'Note', 'Goal', 'Person', 'Tags']
   const csv = [header, ...rows].map((r) => r.map(csvCell).join(',')).join('\n')
   download(`transactions-${today()}.csv`, '﻿' + csv, 'text/csv')
 }
